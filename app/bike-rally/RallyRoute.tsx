@@ -17,7 +17,7 @@ const STOPS = [
   { icon: MapPin, title: "Ride-out", text: RALLY.start ? `${RALLY.start}${RALLY.startTime ? `, ${RALLY.startTime}` : ""}` : "Start point shared on WhatsApp after you register" },
   { icon: null, title: "Ride together", text: "A relaxed group ride across Bengaluru" },
   { icon: Flag, title: `Breakfast at ${RALLY.time}`, text: RALLY.finish },
-  { icon: Users, title: "Meet aviation people", text: "Pilots, instructors, students, engineers, ground crew" },
+  { icon: Users, title: "Meet fellow pilots", text: "Airline, general aviation and student pilots, and flight instructors" },
 ];
 
 const RIDE_MS = 2600;
@@ -138,12 +138,13 @@ const rideTime = RALLY.rideMinutes ? (RALLY.rideMinutes >= 60 ? `${Math.floor(RA
 const FACTS: { label: string; value: string; note?: string; maps?: string | null }[] = [
   { label: "Start", value: startPlace, note: RALLY.startTime ? `Ride-out at ${RALLY.startTime}` : RALLY.start ? "Meeting spot and ride-out time shared on WhatsApp after you register" : undefined, maps: RALLY.startMapsUrl },
   { label: "Finish", value: RALLY.finish, note: `Breakfast at ${RALLY.time}`, maps: RALLY.finishMapsUrl },
+  { label: "Registration", value: RALLY.feeLabel, note: "Paid online when you register" },
   ...(RALLY.distanceKm ? [{ label: "Distance", value: `About ${RALLY.distanceKm} km` }] : []),
   ...(rideTime ? [{ label: "Ride time", value: `About ${rideTime}` }] : []),
 ];
 
 const RIDER_INFO = [
-  { title: "Who can ride", items: ["Riders 18 and over", "A valid driving licence", "Your own bike"] },
+  { title: "Who can ride", items: ["Pilots: airline, general aviation, student pilots and flight instructors", "Riders 18 and over, with a valid driving licence", "Your own bike"] },
   { title: "What to bring", items: ["Helmet", "Riding gear", "Your driving licence"] },
   { title: "Documents", items: ["Licence and ID copies are collected on WhatsApp after you register"] },
 ];
@@ -159,7 +160,7 @@ export default function RallyRoute() {
       )}
 
       {/* Route card: the facts, straight from lib/bike-rally.ts */}
-      <dl className="mt-8 grid divide-y divide-white/[0.08] rounded-2xl border border-white/[0.08] bg-[#151515] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+      <dl className="mt-8 grid divide-y divide-white/[0.08] rounded-2xl border border-white/[0.08] bg-[#151515] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
         {FACTS.map((f) => (
           <div key={f.label} className="p-5">
             <dt className="text-[13px] font-medium text-gold">{f.label}</dt>

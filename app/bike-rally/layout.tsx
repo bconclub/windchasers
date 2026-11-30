@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "Aviators of Bengaluru, let's meet! | Bike rally and networking breakfast, 13 Dec",
   description:
-    "A fun bike rally and networking breakfast for pilots, instructors, student pilots, engineers, ground professionals and aviation enthusiasts in Bengaluru. Sunday 13 December 2026, 10 am, Moxy Hotel. By Windchasers.",
+    "A fun bike rally and networking breakfast for airline, general aviation and student pilots and flight instructors in Bengaluru. Sunday 13 December 2026, 10 am, Moxy Hotel. By Windchasers.",
   alternates: { canonical: "https://windchasers.in/bike-rally" },
   // Not indexed until the start point and fee are confirmed.
   robots: { index: false, follow: false },

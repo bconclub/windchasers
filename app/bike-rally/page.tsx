@@ -2,9 +2,10 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Calendar, Loader2, MapPin } from "lucide-react";
-import { INTEREST_KEY, RALLY, RALLY_WA, ROLES } from "@/lib/bike-rally";
+import { INTEREST_KEY, RALLY, RALLY_WA, ROLES, SAVE_KEY, type RallyPay } from "@/lib/bike-rally";
 import RallyRoute from "./RallyRoute";
 import {
   captureAndStoreUTMParams, deriveTrafficSource, getLandingPage, getStoredClickIds, getStoredReferrer, getStoredUTMParamsFull,
@@ -12,12 +13,13 @@ import {
 
 /**
  * Aviators of Bengaluru bike rally + networking breakfast, 13 Dec 2026.
- * Interest page: step 1 is a short "I'm in" (name, mobile, role) that goes to
- * PROXe straight away, then /bike-rally/register takes the rider details.
+ * Pilots only, paid registration. Step 1 is a short form (name, mobile, pilot
+ * category) that goes to PROXe straight away; step 2 is the registration fee
+ * through Razorpay; then /bike-rally/register takes the rider details.
  * Copy rules: no em dashes, no "top/best" claims, no DGCA, no invented numbers.
  */
 
-const WHO = ["Airline pilots", "General aviation pilots", "Student pilots", "Flight instructors", "Engineers", "Ground professionals", "Aviation enthusiasts"];
+const WHO = ["Airline pilots", "General aviation pilots", "Student pilots", "Flight instructors"];
 
 // Real photos from the Windchasers shoot (no stock, no AI).
 const PHOTOS = [
@@ -26,8 +28,16 @@ const PHOTOS = [
   { src: "/bike-rally/pilot-with-bike.webp", alt: "A Windchasers pilot in uniform beside his bike, helmet on the tank" },
 ];
 
-// Free, open event: no payment step.
-const ITEM = { item_id: RALLY.slug, item_name: RALLY.formType, quantity: 1 };
+declare global {
+  interface Window {
+    Razorpay?: new (options: Record<string, unknown>) => { open: () => void; on: (event: string, cb: () => void) => void };
+  }
+}
+
+// Paid registration: Lead when the short form is saved, InitiateCheckout when
+// Razorpay opens, Purchase once the server has verified the payment.
+const VALUE = RALLY.feePaise / 100;
+const ITEM = { item_id: RALLY.slug, item_name: RALLY.formType, price: VALUE, quantity: 1 };
 const viewSent = { fb: false, ga: false };
 
 // Hero background: a short muted loop of the bikes together (many bikes on the
@@ -115,13 +125,28 @@ export default function BikeRallyPage() {
   };
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  // Payment done: keep the proof with the rider's details and go to the rider form.
+  const toRiderForm = (who: { name: string; phone: string; role: string }, pay: RallyPay) => {
+    try { sessionStorage.setItem(INTEREST_KEY, JSON.stringify({ ...who, pay })); } catch { /* the rider form sends them back here */ }
+    router.push("/bike-rally/register");
+  };
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     const phone = form.phone.replace(/\D/g, "").slice(-10);
-    if (form.name.trim().length < 2) return setErr("Please enter your name.");
+    const who = { name: form.name.trim(), phone, role: form.role };
+    if (who.name.length < 2) return setErr("Please enter your name.");
     if (!/^[6-9]\d{9}$/.test(phone)) return setErr("Please enter a valid 10-digit mobile number.");
-    if (!form.role) return setErr("Please tell us what you do in aviation.");
+    if (!form.role) return setErr("Please pick the kind of pilot you are.");
+
+    // Already paid with this number on this device: straight to the rider form, no second payment.
+    try {
+      const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || "null") as { form?: { phone?: string }; pay?: RallyPay } | null;
+      if (saved?.pay?.razorpay_payment_id && saved.form?.phone === phone) return router.push("/bike-rally/register");
+    } catch { /* nothing saved */ }
+
+    if (!window.Razorpay) return setErr("The payment window is still loading. Try again in a moment.");
     setBusy(true);
     const r = await fetch("/api/bike-rally/interest", {
       method: "POST",
@@ -132,11 +157,53 @@ export default function BikeRallyPage() {
       }),
     }).catch(() => null);
     const j = r ? await r.json().catch(() => ({})) : {};
-    if (!r || !r.ok) { setBusy(false); return setErr(j.error || "Could not save that. Please try again."); }
+    if (!r || !r.ok) { setBusy(false); return setErr(j.error || "Could not start the payment. Please try again."); }
     if (typeof window.fbq === "function") window.fbq("track", "Lead", { content_name: RALLY.formType });
     if (typeof window.gtag === "function") window.gtag("event", "generate_lead", { method: RALLY.slug, attendee_type: form.role });
-    try { sessionStorage.setItem(INTEREST_KEY, JSON.stringify({ name: form.name.trim(), phone, role: form.role })); } catch { /* step 2 asks again */ }
-    router.push("/bike-rally/register");
+
+    const rzp = new window.Razorpay({
+      key: j.key,
+      order_id: j.order_id,
+      amount: j.amount,
+      currency: j.currency,
+      name: "Windchasers",
+      description: `Aviators bike rally, ${RALLY.dateShort}`,
+      prefill: { name: who.name, contact: `+91${phone}` },
+      theme: { color: "#C5A572" },
+      // Lead with UPI apps (Google Pay, PhonePe, Paytm) so a phone user pays in one tap.
+      config: {
+        display: {
+          blocks: {
+            upi: { name: "Pay with UPI", instruments: [{ method: "upi", flows: ["intent"], apps: ["google_pay", "phonepe", "paytm"] }, { method: "upi" }] },
+          },
+          sequence: ["block.upi"],
+          preferences: { show_default_blocks: true },
+        },
+      },
+      modal: { ondismiss: () => setBusy(false) },
+      handler: async (resp: RallyPay) => {
+        const v = await fetch("/api/bike-rally/verify", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(resp),
+        }).catch(() => null);
+        const vj = v ? await v.json().catch(() => ({})) : {};
+        // A clear "no" from the server stops here. If the check itself could not be reached, carry on:
+        // the rider form checks the same payment again on every save.
+        if (v && (!v.ok || !vj.ok)) { setBusy(false); return setErr(vj.error || "We could not confirm the payment. If money left your account, message us on WhatsApp."); }
+        // Purchase once per payment, even if this runs twice.
+        const key = `bike_rally_purchase_${resp.razorpay_payment_id}`;
+        let sent = false;
+        try { sent = !!sessionStorage.getItem(key); sessionStorage.setItem(key, "1"); } catch { /* fire anyway */ }
+        if (v && !sent) {
+          if (typeof window.fbq === "function") window.fbq("track", "Purchase", { value: VALUE, currency: "INR", content_name: RALLY.formType, content_ids: [RALLY.slug], content_type: "product" }, { eventID: resp.razorpay_order_id });
+          if (typeof window.gtag === "function") window.gtag("event", "purchase", { transaction_id: resp.razorpay_payment_id, value: VALUE, currency: "INR", items: [ITEM] });
+        }
+        toRiderForm(who, resp);
+      },
+    });
+    rzp.on("payment.failed", () => setErr("The payment did not go through. You can try again; nothing was charged for a failed attempt."));
+    if (typeof window.fbq === "function") window.fbq("track", "InitiateCheckout", { value: VALUE, currency: "INR", content_name: RALLY.formType, content_ids: [RALLY.slug], content_type: "product", num_items: 1 }, { eventID: j.order_id });
+    if (typeof window.gtag === "function") window.gtag("event", "begin_checkout", { value: VALUE, currency: "INR", items: [ITEM] });
+    rzp.open();
   }
 
   const input = "h-12 w-full rounded-lg border border-white/15 bg-white/[0.04] px-4 text-[15px] text-white outline-none placeholder:text-white/35 focus:border-gold";
@@ -155,7 +222,7 @@ export default function BikeRallyPage() {
             <p className="text-[12px] font-medium tracking-[0.08em] text-gold sm:text-[13px]">BENGALURU · {RALLY.dateShort.toUpperCase()} · BY WINDCHASERS</p>
             <h1 className="mt-3 text-[38px] font-bold leading-[1.05] tracking-tight sm:text-[56px]">Aviators of Bengaluru, let&apos;s meet!</h1>
             <p className="mt-4 max-w-xl text-[16px] leading-relaxed text-white/80 sm:text-[18px]">
-              A fun bike rally and networking breakfast for everyone who flies, fixes or loves aircraft.
+              A fun bike rally and networking breakfast for the pilots of Bengaluru.
             </p>
             <div className="mt-6 grid grid-cols-[auto_1fr] gap-x-2.5 gap-y-2 text-[15px] text-white/90 sm:text-[16px]">
               <Calendar size={17} className="mt-0.5 text-gold" /><span>{RALLY.dateLabel}</span>
@@ -165,7 +232,7 @@ export default function BikeRallyPage() {
               className="mt-7 flex h-14 w-full items-center justify-center gap-2 rounded-full bg-gold px-8 text-[16px] font-semibold text-[#0E0E0E] transition-opacity hover:opacity-90 sm:w-auto">
               I&apos;m in <ArrowRight size={18} strokeWidth={2.4} />
             </button>
-            <p className="mt-2 text-center text-[12.5px] text-white/55 sm:text-left">Free and open to all. Bring your bike; riders 18 and over with a valid licence.</p>
+            <p className="mt-2 text-center text-[12.5px] text-white/55 sm:text-left">For pilots. Registration {RALLY.feeLabel}. Bring your bike; riders 18 and over with a valid licence.</p>
           </div>
           <InviteVideo className="hidden lg:block" />
         </div>
@@ -196,7 +263,7 @@ export default function BikeRallyPage() {
               <li key={w} className="rounded-full border border-gold/30 px-3.5 py-1.5 text-[14px] text-white/85">{w}</li>
             ))}
           </ul>
-          <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-white/70">Talk flying outside the usual work environment, with people from every corner of aviation in Bengaluru.</p>
+          <p className="mt-5 max-w-xl text-[15px] leading-relaxed text-white/70">Talk flying outside the usual work environment, with pilots from across Bengaluru.</p>
           {/* Photos from the shoot: swipe on phones, a row of three on desktop */}
           <ul className="-mx-5 mt-8 flex snap-x snap-mandatory gap-3 overflow-x-auto px-5 pb-2 [scrollbar-width:none] sm:-mx-6 sm:px-6 lg:mx-0 lg:grid lg:grid-cols-3 lg:gap-4 lg:overflow-visible lg:px-0 lg:pb-0 [&::-webkit-scrollbar]:hidden">
             {PHOTOS.map((p) => (
@@ -208,11 +275,11 @@ export default function BikeRallyPage() {
         </div>
       </section>
 
-      {/* Step 1: I'm in */}
+      {/* Step 1: name, mobile, pilot category; then the fee; then /bike-rally/register */}
       <section ref={formRef} id="register" className="scroll-mt-20 border-t border-white/[0.08] px-5 py-14 sm:px-6 lg:py-20">
         <div className="mx-auto max-w-md">
           <h2 className="text-[26px] font-bold leading-tight tracking-tight sm:text-[32px]">Count me in</h2>
-          <p className="mt-2 text-[15px] leading-relaxed text-white/70">Free to join. Leave your name and number, then lock your spot with your rider details.</p>
+          <p className="mt-2 text-[15px] leading-relaxed text-white/70">For pilots. Registration is {RALLY.feeLabel}. Leave your name and number, pay, then add your rider details.</p>
           <form onSubmit={submit} noValidate className="mt-6 space-y-4 rounded-2xl border border-white/[0.08] bg-[#151515] p-5">
             <div><label className={label} htmlFor="in-name">Your name</label><input id="in-name" ref={nameRef} className={input} autoComplete="name" value={form.name} onChange={set("name")} /></div>
             <div><label className={label} htmlFor="in-phone">Mobile number (WhatsApp)</label><input id="in-phone" className={input} inputMode="tel" autoComplete="tel" value={form.phone} onChange={set("phone")} /></div>
@@ -223,9 +290,9 @@ export default function BikeRallyPage() {
             {err && <p className="text-[14px] text-red-400">{err}</p>}
             <button disabled={busy}
               className="flex h-14 w-full items-center justify-center gap-2 rounded-full bg-gold text-[16px] font-semibold text-[#0E0E0E] transition-opacity hover:opacity-90 disabled:opacity-50">
-              {busy ? <Loader2 size={17} className="animate-spin" /> : null} I&apos;m in {!busy && <ArrowRight size={18} strokeWidth={2.4} />}
+              {busy ? <Loader2 size={17} className="animate-spin" /> : null} Pay {RALLY.feeLabel} and continue {!busy && <ArrowRight size={18} strokeWidth={2.4} />}
             </button>
-            <p className="text-center text-[12.5px] text-white/50">Next: lock your spot, 2 minutes for rider details.</p>
+            <p className="text-center text-[12.5px] text-white/50">Pay by UPI (Google Pay, PhonePe, Paytm), card or netbanking through Razorpay. Then 2 minutes for rider details.</p>
           </form>
           <p className="mt-4 text-center text-[13px] text-white/50">
             Questions? <a href={RALLY_WA} target="_blank" rel="noopener noreferrer" className="text-white/80 underline-offset-4 hover:underline">Message us on WhatsApp</a>
@@ -253,6 +320,7 @@ export default function BikeRallyPage() {
           </button>
         </div>
       </div>
+      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
     </main>
   );
 }

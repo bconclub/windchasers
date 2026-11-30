@@ -1,23 +1,25 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, CheckCircle2, Loader2, Pencil } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle2, Loader2 } from "lucide-react";
 import {
-  BLOOD_GROUPS, INTEREST_KEY, RALLY, RALLY_WA, REG_STEPS, ROLES, TSHIRT_SIZES, cleanRally, rallyErrors,
-  type RegField,
+  BLOOD_GROUPS, INTEREST_KEY, RALLY, RALLY_WA, REG_STEPS, ROLES, SAVE_KEY, TSHIRT_SIZES, cleanRally, rallyErrors,
+  type RallyPay, type RegField,
 } from "@/lib/bike-rally";
 import {
   captureAndStoreUTMParams, deriveTrafficSource, getLandingPage, getStoredClickIds, getStoredReferrer, getStoredUTMParamsFull,
 } from "@/lib/tracking";
 
 /**
- * Bike rally rider details, one short screen at a time (5 screens). Every
- * Continue saves to PROXe (same lead, matched on phone), so partial details are
- * kept if someone drops off. The screen is in the URL (?step=3) and the answers
- * in localStorage on the rider's own phone, so the WhatsApp link resumes where
- * they left off. Reached after "I'm in" on /bike-rally (name, mobile and role
- * prefilled) or directly.
+ * Bike rally rider details, one short screen at a time (4 screens), after the
+ * registration fee is paid on /bike-rally. Every Continue saves to PROXe (same
+ * lead, matched on phone), so partial details are kept if someone drops off.
+ * The screen is in the URL (?step=3) and the answers and the payment proof in
+ * localStorage on the rider's own phone, so the link resumes where they left
+ * off. Without a payment on this device the page sends them back to
+ * /bike-rally to pay. The mobile number is the one they paid with and is fixed.
  * Copy rules: no em dashes, no "top/best" claims, no DGCA, no invented numbers.
  */
 
@@ -29,13 +31,12 @@ const DECLARATION = [
   "I take part at my own risk and am responsible for myself and my bike.",
 ];
 
-const SAVE_KEY = "bike_rally_register";
 const LAST = REG_STEPS.length;
 
 const EMPTY = {
   name: "", phone: "", email: "", age: "", blood_group: "", area: "", role: "",
-  emergency_name: "", emergency_phone: "", bike: "", bike_reg: "", riding_years: "",
-  licence_no: "", licence_valid_till: "", tshirt: "", consent: false, participate: false,
+  emergency_name: "", emergency_phone: "", bike: "", riding_years: "",
+  tshirt: "", consent: false, participate: false,
 };
 type Form = typeof EMPTY;
 type Errors = Partial<Record<RegField, string>>;
@@ -61,10 +62,11 @@ function Field({ f, text, error, children }: { f: RegField; text: string; error?
 }
 
 export default function BikeRallyRegisterPage() {
+  const router = useRouter();
   const [form, setForm] = useState<Form>(EMPTY);
+  const [pay, setPay] = useState<RallyPay | null>(null);
   const [step, setStep] = useState(1);
   const [ready, setReady] = useState(false);
-  const [editId, setEditId] = useState(true); // show name/mobile inputs
   const [errors, setErrors] = useState<Errors>({});
   const [formErr, setFormErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -81,25 +83,29 @@ export default function BikeRallyRegisterPage() {
     window.scrollTo({ top: 0 });
   }, []);
 
-  // Restore: saved answers, then step 1 hand-off from /bike-rally, then the screen from the URL.
+  // Restore: saved answers, then the hand-off from /bike-rally (after payment), then the screen from the URL.
   useEffect(() => {
     captureAndStoreUTMParams();
     let f: Form = EMPTY;
     let savedStep = 1;
+    let p: RallyPay | null = null;
     try {
-      const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || "null") as { form?: Partial<Form>; step?: number } | null;
+      const saved = JSON.parse(localStorage.getItem(SAVE_KEY) || "null") as { form?: Partial<Form>; step?: number; pay?: RallyPay } | null;
       if (saved?.form) f = { ...f, ...saved.form };
       if (saved?.step) savedStep = saved.step;
+      if (saved?.pay?.razorpay_payment_id) p = saved.pay;
     } catch { /* nothing saved */ }
     try {
-      const hand = JSON.parse(sessionStorage.getItem(INTEREST_KEY) || "null") as { name?: string; phone?: string; role?: string } | null;
-      if (hand?.phone) {
+      const hand = JSON.parse(sessionStorage.getItem(INTEREST_KEY) || "null") as { name?: string; phone?: string; role?: string; pay?: RallyPay } | null;
+      if (hand?.phone && hand.pay?.razorpay_payment_id) {
         if (hand.phone !== f.phone) { f = { ...EMPTY }; savedStep = 1; } // someone else on this device
-        f = { ...f, name: hand.name || f.name, phone: hand.phone, role: f.role || hand.role || "" };
+        f = { ...f, name: f.name || hand.name || "", phone: hand.phone, role: f.role || hand.role || "" };
+        p = hand.pay;
       }
     } catch { /* no hand-off */ }
-    const c = cleanRally(f);
-    setEditId(Object.keys(rallyErrors(c, ["name", "phone"])).length > 0);
+    // Not paid on this device: back to the short form and the payment.
+    if (!p || !/^[6-9]\d{9}$/.test(cleanRally(f).phone)) { router.replace("/bike-rally?register"); return; }
+    setPay(p);
     setForm(f);
     const want = urlStep() || savedStep;
     go(Math.max(1, Math.min(want, firstOpenStep(f), LAST)), "replace");
@@ -116,13 +122,13 @@ export default function BikeRallyRegisterPage() {
       window.clearInterval(t);
       const w = document.getElementById("wc-chat-widget"); if (w) w.style.display = "";
     };
-  }, [go]);
+  }, [go, router]);
 
   // Keep answers and screen on this device so the link resumes where they left off.
   useEffect(() => {
     if (!ready || done) return;
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ form, step })); } catch { /* private mode */ }
-  }, [form, step, ready, done]);
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify({ form, step, pay })); } catch { /* private mode */ }
+  }, [form, step, pay, ready, done]);
 
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const v = e.target.type === "checkbox" ? (e.target as HTMLInputElement).checked : e.target.value;
@@ -140,7 +146,6 @@ export default function BikeRallyRegisterPage() {
     const bad = Object.keys(local)[0];
     if (bad) {
       setErrors(local);
-      if (bad === "name" || bad === "phone") setEditId(true);
       return focusField(bad);
     }
     setBusy(true);
@@ -148,7 +153,7 @@ export default function BikeRallyRegisterPage() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        ...form, step, ...getStoredUTMParamsFull(), ...getStoredClickIds(),
+        ...form, step, ...pay, ...getStoredUTMParamsFull(), ...getStoredClickIds(),
         traffic_source: deriveTrafficSource(), referrer: getStoredReferrer(), landing_page: getLandingPage(),
       }),
     }).catch(() => null);
@@ -159,7 +164,6 @@ export default function BikeRallyRegisterPage() {
         const s = stepOf(j.field);
         if (s && s !== step) go(s);
         setErrors(j.errors || { [j.field]: j.error });
-        if (j.field === "name" || j.field === "phone") setEditId(true);
         return focusField(j.field);
       }
       return setFormErr(j.error || "Could not save that. Please check your connection and try again.");
@@ -180,6 +184,9 @@ export default function BikeRallyRegisterPage() {
 
   const pct = Math.round(((done ? LAST : step - 1) / LAST) * 100);
   const current = REG_STEPS[step - 1];
+
+  // Nothing to show until the payment check above has run (unpaid visitors are sent back).
+  if (!ready) return <main className="min-h-screen bg-[#0E0E0E]" />;
 
   return (
     <main className="min-h-screen bg-[#0E0E0E] px-5 pb-32 pt-[88px] text-white sm:px-6 sm:pb-16 lg:pt-28">
@@ -216,22 +223,14 @@ export default function BikeRallyRegisterPage() {
               <div className="space-y-4 rounded-2xl border border-white/[0.08] bg-[#151515] p-5">
                 {step === 1 && (
                   <>
-                    {editId ? (
-                      <>
-                        <Field f="name" error={errors.name} text="Full name, as on your ID proof"><input {...a11y("name")} className={input(errors.name)} autoComplete="name" value={form.name} onChange={set("name")} /></Field>
-                        <Field f="phone" error={errors.phone} text="Mobile number (WhatsApp)"><input {...a11y("phone")} className={input(errors.phone)} type="tel" inputMode="numeric" autoComplete="tel" maxLength={14} value={form.phone} onChange={set("phone")} /></Field>
-                      </>
-                    ) : (
-                      <div className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.04] px-4 py-3">
-                        <div className="min-w-0">
-                          <p className="truncate text-[15px] font-semibold">{form.name}</p>
-                          <p className="text-[13.5px] text-white/60">{form.phone}</p>
-                        </div>
-                        <button type="button" onClick={() => { setEditId(true); focusField("name"); }} className="flex shrink-0 items-center gap-1.5 text-[13.5px] text-gold hover:underline">
-                          <Pencil size={14} /> Edit
-                        </button>
+                    <Field f="name" error={errors.name} text="Full name, as on your ID proof"><input {...a11y("name")} className={input(errors.name)} autoComplete="name" value={form.name} onChange={set("name")} /></Field>
+                    <div className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.04] px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-[13px] text-white/55">Mobile number (WhatsApp)</p>
+                        <p className="mt-0.5 text-[15.5px] font-semibold">{form.phone}</p>
                       </div>
-                    )}
+                      <span className="flex shrink-0 items-center gap-1.5 text-[13.5px] text-gold"><CheckCircle2 size={15} /> {RALLY.feeLabel} paid</span>
+                    </div>
                     <Field f="email" error={errors.email} text="Email"><input {...a11y("email")} className={input(errors.email)} type="email" inputMode="email" autoComplete="email" autoCapitalize="none" value={form.email} onChange={set("email")} /></Field>
                     <div className="grid grid-cols-2 gap-4">
                       <Field f="age" error={errors.age} text="Age"><input {...a11y("age")} className={input(errors.age)} inputMode="numeric" pattern="[0-9]*" maxLength={2} value={form.age} onChange={set("age")} /></Field>
@@ -261,20 +260,11 @@ export default function BikeRallyRegisterPage() {
                 {step === 3 && (
                   <>
                     <Field f="bike" error={errors.bike} text="Bike make and model"><input {...a11y("bike")} className={input(errors.bike)} placeholder="e.g. Royal Enfield Classic 350" value={form.bike} onChange={set("bike")} /></Field>
-                    <Field f="bike_reg" error={errors.bike_reg} text="Registration number"><input {...a11y("bike_reg")} className={`${input(errors.bike_reg)} uppercase`} autoCapitalize="characters" autoComplete="off" placeholder="KA 01 AB 1234" value={form.bike_reg} onChange={set("bike_reg")} /></Field>
                     <Field f="riding_years" error={errors.riding_years} text="Riding experience (years)"><input {...a11y("riding_years")} className={input(errors.riding_years)} inputMode="numeric" pattern="[0-9]*" maxLength={2} value={form.riding_years} onChange={set("riding_years")} /></Field>
                   </>
                 )}
 
                 {step === 4 && (
-                  <>
-                    <Field f="licence_no" error={errors.licence_no} text="Driving licence number"><input {...a11y("licence_no")} className={`${input(errors.licence_no)} uppercase`} autoCapitalize="characters" autoComplete="off" placeholder="KA01 20201234567" value={form.licence_no} onChange={set("licence_no")} /></Field>
-                    <Field f="licence_valid_till" error={errors.licence_valid_till} text="Valid till"><input {...a11y("licence_valid_till")} className={input(errors.licence_valid_till)} type="date" min={RALLY.dateIso} value={form.licence_valid_till} onChange={set("licence_valid_till")} /></Field>
-                    <p className="text-[13.5px] leading-relaxed text-white/55">We will ask for a copy of your licence and ID proof on WhatsApp after you register.</p>
-                  </>
-                )}
-
-                {step === 5 && (
                   <>
                     <Field f="tshirt" error={errors.tshirt} text="T-shirt size">
                       <select {...a11y("tshirt")} className={input(errors.tshirt)} value={form.tshirt} onChange={set("tshirt")}>

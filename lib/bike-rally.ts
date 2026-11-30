@@ -13,7 +13,10 @@ export const RALLY = {
   dateIso: "2026-12-13",
   time: "10 am",
   finish: "Moxy Hotel, Bengaluru",
-  // Free, open event (Z, 27 Nov): registration required, no fee.
+  // Paid registration, pilots only (Z and Sumaiya, 30 Nov): name, mobile and
+  // category first, then the fee through Razorpay, then the rider details.
+  feePaise: 9900,
+  feeLabel: "₹99",
   // Start: Cubbon Park (Z, 28 Nov). NOT CONFIRMED yet: the meeting spot inside
   // the park and the ride-out time (shared on WhatsApp), and which Moxy.
   start: "Cubbon Park, Bengaluru" as string | null,
@@ -40,10 +43,15 @@ export const RALLY_PROXE_EVENT = {
   offline_event_location: "Moxy Hotel, Bengaluru",
 } as const;
 
-export const ROLES = ["Airline pilot", "General aviation pilot", "Student pilot", "Flight instructor", "Engineer", "Ground professional", "Aviation enthusiast"];
+// Pilots only (Sumaiya, 30 Nov).
+export const ROLES = ["Airline pilot", "General aviation pilot", "Student pilot", "Flight instructor"];
 export const RALLY_WA = `https://wa.me/919035098424?text=${encodeURIComponent(`Hi WindChasers, I want to know more about the aviators bike rally on ${RALLY.dateShort}.`)}`;
-// Step 1 -> step 2 hand-off (name, mobile, role), kept in sessionStorage, never in the URL.
+// Step 1 -> step 2 hand-off (name, mobile, role, payment proof), kept in sessionStorage, never in the URL.
 export const INTEREST_KEY = "bike_rally_interest";
+// Rider details in progress on /bike-rally/register (answers, screen, payment proof), in localStorage.
+export const SAVE_KEY = "bike_rally_register";
+/** What Razorpay Checkout returns on success; the server re-checks the signature on every save. */
+export type RallyPay = { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
 
 export const BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"] as const;
 export const TSHIRT_SIZES = ["XS", "S", "M", "L", "XL", "XXL", "3XL"] as const;
@@ -58,9 +66,6 @@ export type RallyRegistration = {
   emergency_name: string;
   emergency_phone: string;
   bike: string;
-  bike_reg: string;
-  licence_no: string;
-  licence_valid_till: string;
   riding_years: number;
   tshirt: string;
   role: string;
@@ -71,8 +76,7 @@ export type RallyRegistration = {
 export const REG_STEPS = [
   { title: "About you", fields: ["name", "phone", "email", "age", "blood_group", "area", "role"] },
   { title: "Emergency contact", fields: ["emergency_name", "emergency_phone"] },
-  { title: "Your bike", fields: ["bike", "bike_reg", "riding_years"] },
-  { title: "Licence", fields: ["licence_no", "licence_valid_till"] },
+  { title: "Your bike", fields: ["bike", "riding_years"] },
   { title: "Lock your spot", fields: ["tshirt", "consent", "participate"] },
 ] as const;
 export type RegField = (typeof REG_STEPS)[number]["fields"][number];
@@ -93,10 +97,7 @@ export function cleanRally(b: Record<string, unknown>) {
     emergency_name: txt(b.emergency_name, 80),
     emergency_phone: phone10(b.emergency_phone),
     bike: txt(b.bike, 80),
-    bike_reg: txt(b.bike_reg, 16).toUpperCase(),
     riding_years: txt(b.riding_years, 2),
-    licence_no: txt(b.licence_no, 24).toUpperCase(),
-    licence_valid_till: txt(b.licence_valid_till, 10),
     tshirt: txt(b.tshirt, 4),
     consent: b.consent === true,
     participate: b.participate === true,
@@ -116,20 +117,14 @@ export function rallyErrors(c: RallyClean, fields: readonly string[]): Partial<R
   if (has("age") && (!/^\d+$/.test(c.age) || age < 18 || age > 80)) e.age = "Riders must be 18 or older. Please check your age.";
   if (has("blood_group") && !(BLOOD_GROUPS as readonly string[]).includes(c.blood_group)) e.blood_group = "Please pick your blood group.";
   if (has("area") && c.area.length < 2) e.area = "Please enter the area you live in.";
-  if (has("role") && !c.role) e.role = "Please tell us what you do in aviation.";
+  if (has("role") && !c.role) e.role = "Please pick the kind of pilot you are.";
   if (has("emergency_name") && c.emergency_name.length < 2) e.emergency_name = "Please enter your emergency contact's name.";
   if (has("emergency_phone")) {
     if (!/^[6-9]\d{9}$/.test(c.emergency_phone)) e.emergency_phone = "Please enter a valid 10-digit mobile number.";
     else if (c.emergency_phone === c.phone) e.emergency_phone = "This should be someone else's number, not yours.";
   }
   if (has("bike") && c.bike.length < 2) e.bike = "Please enter your bike make and model.";
-  if (has("bike_reg") && !/^[A-Z0-9 -]{6,16}$/.test(c.bike_reg)) e.bike_reg = "Please check the registration number, e.g. KA 01 AB 1234.";
   if (has("riding_years") && (!/^\d+$/.test(c.riding_years) || yrs > 70)) e.riding_years = "Please enter your riding experience in years.";
-  if (has("licence_no") && !/^[A-Z0-9 -]{8,24}$/.test(c.licence_no)) e.licence_no = "Please check your driving licence number.";
-  if (has("licence_valid_till")) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(c.licence_valid_till)) e.licence_valid_till = "Please pick the date your licence is valid till.";
-    else if (c.licence_valid_till < RALLY.dateIso) e.licence_valid_till = "Your licence must be valid on the day of the rally.";
-  }
   if (has("tshirt") && !(TSHIRT_SIZES as readonly string[]).includes(c.tshirt)) e.tshirt = "Please pick a T-shirt size.";
   if (has("consent") && !c.consent) e.consent = "Please accept the safety declaration.";
   if (has("participate") && !c.participate) e.participate = "Please confirm you will ride in the rally.";
@@ -139,9 +134,21 @@ export function rallyErrors(c: RallyClean, fields: readonly string[]): Partial<R
 /** Fields of screens 1..n (1-based). */
 export const fieldsUpTo = (n: number) => REG_STEPS.slice(0, n).flatMap((s) => s.fields as readonly string[]);
 
-// Step 1 on /bike-rally: name, mobile, role. PROXe keys leads on phone, so the
-// full registration (step 2) later updates this same lead to "registered".
-export async function rallyInterestToProxe(r: { name: string; phone: string; role: string }, data: Record<string, unknown> = {}) {
+export type RallyPaid = { order_id: string; payment_id: string };
+const payFields = (paid?: RallyPaid) =>
+  paid
+    ? { payment_status: "paid", amount_paid: RALLY.feePaise / 100, razorpay_order_id: paid.order_id, razorpay_payment_id: paid.payment_id }
+    : {};
+
+// Step 1 on /bike-rally: name, mobile, category. Saved as "interested" when the
+// Razorpay order is opened (payment pending) and as "paid" once the payment is
+// verified. PROXe keys leads on phone, so the rider details later update this
+// same lead.
+export async function rallyInterestToProxe(
+  r: { name: string; phone: string; role: string },
+  data: Record<string, unknown> = {},
+  pay: { order_id?: string; paid?: RallyPaid } = {},
+) {
   return forwardLeadToProxe({
     name: r.name,
     phone: r.phone,
@@ -153,16 +160,17 @@ export async function rallyInterestToProxe(r: { name: string; phone: string; rol
       event: RALLY.slug,
       event_date: RALLY.dateIso,
       event_venue: RALLY.finish,
-      attendee_type: r.role,
-      rally_stage: "interested",
+      attendee_type: r.role || undefined,
+      rally_stage: pay.paid ? "paid" : "interested",
+      ...(pay.paid ? payFields(pay.paid) : { payment_status: "pending", razorpay_order_id: pay.order_id }),
     },
   });
 }
 
-// /bike-rally/register: saved after every screen ("details N of 5") and on the
-// last one ("registered"). Always sends everything known so far, so PROXe keeps
-// partial details if the rider drops off, on the same lead (matched on phone).
-export async function rallyToProxe(c: RallyClean, stage: { done: number; registered: boolean }, data: Record<string, unknown> = {}) {
+// /bike-rally/register (after payment): saved after every screen ("details N of
+// 4") and on the last one ("registered"). Always sends everything known so far,
+// so PROXe keeps partial details if the rider drops off, on the same lead.
+export async function rallyToProxe(c: RallyClean, stage: { done: number; registered: boolean }, data: Record<string, unknown> = {}, paid?: RallyPaid) {
   const v = (x: string) => x || undefined;
   return forwardLeadToProxe({
     name: c.name,
@@ -179,15 +187,13 @@ export async function rallyToProxe(c: RallyClean, stage: { done: number; registe
       event_venue: RALLY.finish,
       attendee_type: v(c.role),
       rally_stage: stage.registered ? "registered" : `details ${stage.done} of ${REG_STEPS.length}`,
+      ...payFields(paid),
       age: c.age ? Number(c.age) : undefined,
       blood_group: v(c.blood_group),
       emergency_contact_name: v(c.emergency_name),
       emergency_contact_phone: v(c.emergency_phone),
       bike_make_model: v(c.bike),
-      bike_registration: v(c.bike_reg),
       riding_experience_years: c.riding_years ? Number(c.riding_years) : undefined,
-      driving_licence_no: v(c.licence_no),
-      driving_licence_valid_till: v(c.licence_valid_till),
       tshirt_size: v(c.tshirt),
       safety_declaration: stage.registered ? "accepted" : undefined,
       rally_participation: stage.registered ? "confirmed" : undefined,
