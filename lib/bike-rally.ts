@@ -137,7 +137,7 @@ export const fieldsUpTo = (n: number) => REG_STEPS.slice(0, n).flatMap((s) => s.
 export type RallyPaid = { order_id: string; payment_id: string };
 const payFields = (paid?: RallyPaid) =>
   paid
-    ? { payment_status: "paid", amount_paid: RALLY.feePaise / 100, razorpay_order_id: paid.order_id, razorpay_payment_id: paid.payment_id }
+    ? { payment_status: "paid", payment_amount: RALLY.feePaise / 100, razorpay_order_id: paid.order_id, razorpay_payment_id: paid.payment_id }
     : {};
 
 // Step 1 on /bike-rally: name, mobile, category. Saved as "interested" when the

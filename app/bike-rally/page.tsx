@@ -192,16 +192,16 @@ export default function BikeRallyPage() {
         // Purchase once per payment, even if this runs twice.
         const key = `bike_rally_purchase_${resp.razorpay_payment_id}`;
         let sent = false;
-        try { sent = !!sessionStorage.getItem(key); sessionStorage.setItem(key, "1"); } catch { /* fire anyway */ }
+        try { sent = !!localStorage.getItem(key); localStorage.setItem(key, "1"); } catch { /* storage blocked: fire anyway */ }
         if (v && !sent) {
-          if (typeof window.fbq === "function") window.fbq("track", "Purchase", { value: VALUE, currency: "INR", content_name: RALLY.formType, content_ids: [RALLY.slug], content_type: "product" }, { eventID: resp.razorpay_order_id });
-          if (typeof window.gtag === "function") window.gtag("event", "purchase", { transaction_id: resp.razorpay_payment_id, value: VALUE, currency: "INR", items: [ITEM] });
+          if (typeof window.fbq === "function") window.fbq("track", "Purchase", { value: VALUE, currency: "INR", content_name: RALLY.formType, content_ids: [RALLY.slug], content_type: "product", role: who.role }, { eventID: resp.razorpay_order_id });
+          if (typeof window.gtag === "function") window.gtag("event", "purchase", { transaction_id: resp.razorpay_payment_id, value: VALUE, currency: "INR", role: who.role, items: [ITEM] });
         }
         toRiderForm(who, resp);
       },
     });
     rzp.on("payment.failed", () => setErr("The payment did not go through. You can try again; nothing was charged for a failed attempt."));
-    if (typeof window.fbq === "function") window.fbq("track", "InitiateCheckout", { value: VALUE, currency: "INR", content_name: RALLY.formType, content_ids: [RALLY.slug], content_type: "product", num_items: 1 }, { eventID: j.order_id });
+    if (typeof window.fbq === "function") window.fbq("track", "InitiateCheckout", { value: VALUE, currency: "INR", content_name: RALLY.formType, content_ids: [RALLY.slug], content_type: "product", num_items: 1, role: who.role }, { eventID: j.order_id });
     if (typeof window.gtag === "function") window.gtag("event", "begin_checkout", { value: VALUE, currency: "INR", items: [ITEM] });
     rzp.open();
   }
