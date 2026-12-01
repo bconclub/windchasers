@@ -18,9 +18,11 @@ export const RALLY = {
   feePaise: 9900,
   feeLabel: "₹99",
   // Start: Cubbon Park (Z, 28 Nov). NOT CONFIRMED yet: the meeting spot inside
-  // the park and the ride-out time (shared on WhatsApp), and which Moxy.
+  // the park (shared on WhatsApp), and which Moxy.
   start: "Cubbon Park, Bengaluru" as string | null,
-  startTime: null as string | null,
+  // Times from the organisers' invite (Z, 30 Nov): assembly 7:00, flag-off 7:30.
+  assemblyTime: "7:00 am" as string | null,
+  startTime: "7:30 am" as string | null,
   // Route facts for "The day". Each shows on the page only once it is set here;
   // nothing is guessed. Maps links: a Google Maps URL for the exact place.
   startMapsUrl: null as string | null,

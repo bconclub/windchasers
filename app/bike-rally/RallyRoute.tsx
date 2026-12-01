@@ -14,7 +14,7 @@ import { RALLY } from "@/lib/bike-rally";
  */
 
 const STOPS = [
-  { icon: MapPin, title: "Ride-out", text: RALLY.start ? `${RALLY.start}${RALLY.startTime ? `, ${RALLY.startTime}` : ""}` : "Start point shared on WhatsApp after you register" },
+  { icon: MapPin, title: "Ride-out", text: RALLY.start ? `${RALLY.start}${RALLY.startTime ? `. ${RALLY.assemblyTime ? `Assembly ${RALLY.assemblyTime}, flag-off` : "Flag-off"} ${RALLY.startTime}` : ""}` : "Start point shared on WhatsApp after you register" },
   { icon: null, title: "Ride together", text: "A relaxed group ride across Bengaluru" },
   { icon: Flag, title: `Breakfast at ${RALLY.time}`, text: RALLY.finish },
   { icon: Users, title: "Meet fellow pilots", text: "Airline, general aviation and student pilots, and flight instructors" },
@@ -136,7 +136,7 @@ const startPlace = RALLY.start ?? "Shared on WhatsApp after you register";
 const rideTime = RALLY.rideMinutes ? (RALLY.rideMinutes >= 60 ? `${Math.floor(RALLY.rideMinutes / 60)} h${RALLY.rideMinutes % 60 ? ` ${RALLY.rideMinutes % 60} min` : ""}` : `${RALLY.rideMinutes} min`) : null;
 
 const FACTS: { label: string; value: string; note?: string; maps?: string | null }[] = [
-  { label: "Start", value: startPlace, note: RALLY.startTime ? `Ride-out at ${RALLY.startTime}` : RALLY.start ? "Meeting spot and ride-out time shared on WhatsApp after you register" : undefined, maps: RALLY.startMapsUrl },
+  { label: "Start", value: startPlace, note: RALLY.startTime ? `${RALLY.assemblyTime ? `Assembly ${RALLY.assemblyTime}, flag-off` : "Flag-off"} ${RALLY.startTime}. Meeting spot shared on WhatsApp after you register` : RALLY.start ? "Meeting spot and ride-out time shared on WhatsApp after you register" : undefined, maps: RALLY.startMapsUrl },
   { label: "Finish", value: RALLY.finish, note: `Breakfast at ${RALLY.time}`, maps: RALLY.finishMapsUrl },
   { label: "Registration", value: RALLY.feeLabel, note: "Paid online when you register" },
   ...(RALLY.distanceKm ? [{ label: "Distance", value: `About ${RALLY.distanceKm} km` }] : []),
