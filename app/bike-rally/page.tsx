@@ -84,6 +84,11 @@ export default function BikeRallyPage() {
 
   useEffect(() => {
     captureAndStoreUTMParams();
+    // People who started before (rider details saved on this device): fill the short form for them.
+    try {
+      const f = (JSON.parse(localStorage.getItem(SAVE_KEY) || "null") as { form?: { name?: string; phone?: string; role?: string } } | null)?.form;
+      if (f?.phone) setForm((cur) => (cur.name || cur.phone ? cur : { name: f.name || "", phone: f.phone || "", role: ROLES.includes(f.role || "") ? f.role || "" : "" }));
+    } catch { /* nothing saved */ }
     // Direct link to the "I'm in" form: /bike-rally?register or #register (utm params still work).
     const q = new URLSearchParams(window.location.search);
     if (window.location.hash === "#register" || q.has("register")) {
