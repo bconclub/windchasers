@@ -5,7 +5,7 @@
 // POST { razorpay_order_id, razorpay_payment_id, razorpay_signature }
 //   -> { ok: true, name, phone, role }
 import { NextResponse } from "next/server";
-import { rallyInterestToProxe } from "@/lib/bike-rally";
+import { pilotFromNote, rallyInterestToProxe } from "@/lib/bike-rally";
 import { checkRallyPayment } from "@/lib/bike-rally-pay";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
   }
   const n = pay.notes;
   if (n.phone) {
-    const proxe = await rallyInterestToProxe({ name: n.name || "", phone: n.phone, role: n.role || "" }, n, { paid: pay.paid });
+    const proxe = await rallyInterestToProxe({ name: n.name || "", phone: n.phone, role: n.role || "", pilot: pilotFromNote(n.pilot) }, n, { paid: pay.paid });
     if (!proxe.ok) console.error("Bike rally: PROXe (paid) failed", proxe.error);
   }
   return NextResponse.json({ ok: true, name: (n.name || "").split(" ")[0], phone: n.phone || "", role: n.role || "" });

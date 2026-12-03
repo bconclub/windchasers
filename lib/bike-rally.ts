@@ -47,6 +47,37 @@ export const RALLY_PROXE_EVENT = {
 
 // Pilots only (Sumaiya, 30 Nov).
 export const ROLES = ["Airline pilot", "General aviation pilot", "Student pilot", "Flight instructor"];
+// Pilot questions on the short form, before payment (Z, 3 Dec: "only pilots
+// will know things like what licence they hold, what type rating"). They keep
+// non-pilots out of the leads Meta learns from.
+export const LICENCES = ["ATPL", "CPL", "PPL", "Student pilot licence (SPL)", "In training, no licence yet"];
+export const HOURS = ["Under 50", "50 to 200", "200 to 1,000", "1,000 to 5,000", "Over 5,000"];
+export type Pilot = { licence: string; aircraft: string; flies_with: string; hours: string };
+const p = (v: unknown, max: number) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "");
+/** Clean the pilot answers; returns an error message for the first bad one. */
+export function cleanPilot(b: Record<string, unknown>): { pilot: Pilot; error?: string } {
+  const pilot = {
+    licence: LICENCES.includes(p(b.licence, 40)) ? p(b.licence, 40) : "",
+    aircraft: p(b.aircraft, 60),
+    flies_with: p(b.flies_with, 80),
+    hours: HOURS.includes(p(b.hours, 20)) ? p(b.hours, 20) : "",
+  };
+  const error = !pilot.licence ? "Please pick the licence you hold."
+    : pilot.aircraft.length < 2 ? "Please enter your type rating or the aircraft you fly."
+    : pilot.flies_with.length < 2 ? "Please enter your airline, flying school or organisation."
+    : !pilot.hours ? "Please pick your total flying hours."
+    : undefined;
+  return { pilot, error };
+}
+// Razorpay allows 15 notes per order, so the four answers travel as one.
+export const pilotNote = (x: Pilot) => [x.licence, x.aircraft, x.flies_with, x.hours].join(" | ").slice(0, 250);
+export const pilotFromNote = (n?: string): Partial<Pilot> => {
+  const [licence, aircraft, flies_with, hours] = (n || "").split(" | ");
+  return { licence, aircraft, flies_with, hours };
+};
+const pilotFields = (x?: Partial<Pilot>) =>
+  x ? { pilot_licence: x.licence || undefined, type_rating: x.aircraft || undefined, flies_with: x.flies_with || undefined, flying_hours: x.hours || undefined } : {};
+
 export const RALLY_WA = `https://wa.me/919035098424?text=${encodeURIComponent(`Hi WindChasers, I want to know more about the aviators bike rally on ${RALLY.dateShort}.`)}`;
 // Step 1 -> step 2 hand-off (name, mobile, role, payment proof), kept in sessionStorage, never in the URL.
 export const INTEREST_KEY = "bike_rally_interest";
@@ -142,12 +173,12 @@ const payFields = (paid?: RallyPaid) =>
     ? { payment_status: "paid", payment_amount: RALLY.feePaise / 100, razorpay_order_id: paid.order_id, razorpay_payment_id: paid.payment_id }
     : {};
 
-// Step 1 on /bike-rally: name, mobile, category. Saved as "interested" when the
+// Step 1 on /bike-rally: name, mobile, category and the pilot questions. Saved as "interested" when the
 // Razorpay order is opened (payment pending) and as "paid" once the payment is
 // verified. PROXe keys leads on phone, so the rider details later update this
 // same lead.
 export async function rallyInterestToProxe(
-  r: { name: string; phone: string; role: string },
+  r: { name: string; phone: string; role: string; pilot?: Partial<Pilot> },
   data: Record<string, unknown> = {},
   pay: { order_id?: string; paid?: RallyPaid } = {},
 ) {
@@ -163,6 +194,7 @@ export async function rallyInterestToProxe(
       event_date: RALLY.dateIso,
       event_venue: RALLY.finish,
       attendee_type: r.role || undefined,
+      ...pilotFields(r.pilot),
       rally_stage: pay.paid ? "paid" : "interested",
       ...(pay.paid ? payFields(pay.paid) : { payment_status: "pending", razorpay_order_id: pay.order_id }),
     },

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Calendar, Loader2, MapPin } from "lucide-react";
-import { INTEREST_KEY, RALLY, RALLY_WA, ROLES, SAVE_KEY, type RallyPay } from "@/lib/bike-rally";
+import { HOURS, INTEREST_KEY, LICENCES, RALLY, RALLY_WA, ROLES, SAVE_KEY, type RallyPay } from "@/lib/bike-rally";
 import RallyRoute from "./RallyRoute";
 import {
   captureAndStoreUTMParams, deriveTrafficSource, getLandingPage, getStoredClickIds, getStoredReferrer, getStoredUTMParamsFull,
@@ -75,7 +75,7 @@ function InviteVideo({ className = "" }: { className?: string }) {
 
 export default function BikeRallyPage() {
   const router = useRouter();
-  const [form, setForm] = useState({ name: "", phone: "", role: "" });
+  const [form, setForm] = useState({ name: "", phone: "", role: "", licence: "", aircraft: "", flies_with: "", hours: "" });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const formRef = useRef<HTMLElement>(null);
@@ -87,7 +87,7 @@ export default function BikeRallyPage() {
     // People who started before (rider details saved on this device): fill the short form for them.
     try {
       const f = (JSON.parse(localStorage.getItem(SAVE_KEY) || "null") as { form?: { name?: string; phone?: string; role?: string } } | null)?.form;
-      if (f?.phone) setForm((cur) => (cur.name || cur.phone ? cur : { name: f.name || "", phone: f.phone || "", role: ROLES.includes(f.role || "") ? f.role || "" : "" }));
+      if (f?.phone) setForm((cur) => (cur.name || cur.phone ? cur : { ...cur, name: f.name || "", phone: f.phone || "", role: ROLES.includes(f.role || "") ? f.role || "" : "" }));
     } catch { /* nothing saved */ }
     // Direct link to the "I'm in" form: /bike-rally?register or #register (utm params still work).
     const q = new URLSearchParams(window.location.search);
@@ -144,6 +144,10 @@ export default function BikeRallyPage() {
     if (who.name.length < 2) return setErr("Please enter your name.");
     if (!/^[6-9]\d{9}$/.test(phone)) return setErr("Please enter a valid 10-digit mobile number.");
     if (!form.role) return setErr("Please pick the kind of pilot you are.");
+    if (!form.licence) return setErr("Please pick the licence you hold.");
+    if (form.aircraft.trim().length < 2) return setErr("Please enter your type rating or the aircraft you fly.");
+    if (form.flies_with.trim().length < 2) return setErr("Please enter your airline, flying school or organisation.");
+    if (!form.hours) return setErr("Please pick your total flying hours.");
 
     // Already paid with this number on this device: straight to the rider form, no second payment.
     try {
@@ -280,17 +284,27 @@ export default function BikeRallyPage() {
         </div>
       </section>
 
-      {/* Step 1: name, mobile, pilot category; then the fee; then /bike-rally/register */}
+      {/* Step 1: name, mobile, pilot category and flying details; then the fee; then /bike-rally/register */}
       <section ref={formRef} id="register" className="scroll-mt-20 border-t border-white/[0.08] px-5 py-14 sm:px-6 lg:py-20">
         <div className="mx-auto max-w-md">
           <h2 className="text-[26px] font-bold leading-tight tracking-tight sm:text-[32px]">Count me in</h2>
-          <p className="mt-2 text-[15px] leading-relaxed text-white/70">For pilots. Registration is {RALLY.feeLabel}. Leave your name and number, pay, then add your rider details.</p>
+          <p className="mt-2 text-[15px] leading-relaxed text-white/70">For pilots. Tell us about your flying, pay the {RALLY.feeLabel} registration, then add your rider details.</p>
           <form onSubmit={submit} noValidate className="mt-6 space-y-4 rounded-2xl border border-white/[0.08] bg-[#151515] p-5">
             <div><label className={label} htmlFor="in-name">Your name</label><input id="in-name" ref={nameRef} className={input} autoComplete="name" value={form.name} onChange={set("name")} /></div>
             <div><label className={label} htmlFor="in-phone">Mobile number (WhatsApp)</label><input id="in-phone" className={input} inputMode="tel" autoComplete="tel" value={form.phone} onChange={set("phone")} /></div>
             <div><label className={label} htmlFor="in-role">You are a</label>
               <select id="in-role" className={input} value={form.role} onChange={set("role")}>
                 <option value="">Select</option>{ROLES.map((r) => <option key={r}>{r}</option>)}
+              </select></div>
+            <div><label className={label} htmlFor="in-licence">Licence you hold</label>
+              <select id="in-licence" className={input} value={form.licence} onChange={set("licence")}>
+                <option value="">Select</option>{LICENCES.map((r) => <option key={r}>{r}</option>)}
+              </select></div>
+            <div><label className={label} htmlFor="in-aircraft">Type rating, or the aircraft you fly</label><input id="in-aircraft" className={input} placeholder="e.g. A320, B737, C172" value={form.aircraft} onChange={set("aircraft")} /></div>
+            <div><label className={label} htmlFor="in-flies">Airline, flying school or organisation</label><input id="in-flies" className={input} autoComplete="organization" value={form.flies_with} onChange={set("flies_with")} /></div>
+            <div><label className={label} htmlFor="in-hours">Total flying hours</label>
+              <select id="in-hours" className={input} value={form.hours} onChange={set("hours")}>
+                <option value="">Select</option>{HOURS.map((r) => <option key={r}>{r}</option>)}
               </select></div>
             {err && <p className="text-[14px] text-red-400">{err}</p>}
             <button disabled={busy}
