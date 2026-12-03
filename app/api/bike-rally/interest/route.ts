@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   if (name.length < 2) return bad("Please enter your name.");
   if (!/^[6-9]\d{9}$/.test(phone)) return bad("Please enter a valid 10-digit mobile number.");
   if (!role) return bad("Please pick the kind of pilot you are.");
-  const { pilot, error } = cleanPilot(b);
+  const { pilot, error } = cleanPilot(b, role);
   if (error) return bad(error);
 
   if (!razorpayConfigured()) {

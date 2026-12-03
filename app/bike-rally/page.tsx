@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Script from "next/script";
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Calendar, Loader2, MapPin } from "lucide-react";
-import { HOURS, INTEREST_KEY, LICENCES, RALLY, RALLY_WA, ROLES, SAVE_KEY, type RallyPay } from "@/lib/bike-rally";
+import { HOURS, INTEREST_KEY, LICENCES, STUDENT, STUDENT_STAGES, RALLY, RALLY_WA, ROLES, SAVE_KEY, type RallyPay } from "@/lib/bike-rally";
 import RallyRoute from "./RallyRoute";
 import {
   captureAndStoreUTMParams, deriveTrafficSource, getLandingPage, getStoredClickIds, getStoredReferrer, getStoredUTMParamsFull,
@@ -128,7 +128,12 @@ export default function BikeRallyPage() {
     formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     window.setTimeout(() => nameRef.current?.focus({ preventScroll: true }), 600);
   };
-  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const v = e.target.value;
+    // Students see different training options, so a switch to or from student clears the pick.
+    setForm((f) => (k === "role" && (v === STUDENT) !== (f.role === STUDENT) ? { ...f, role: v, licence: "" } : { ...f, [k]: v }));
+  };
+  const student = form.role === STUDENT;
 
   // Payment done: keep the proof with the rider's details and go to the rider form.
   const toRiderForm = (who: { name: string; phone: string; role: string }, pay: RallyPay) => {
@@ -144,10 +149,15 @@ export default function BikeRallyPage() {
     if (who.name.length < 2) return setErr("Please enter your name.");
     if (!/^[6-9]\d{9}$/.test(phone)) return setErr("Please enter a valid 10-digit mobile number.");
     if (!form.role) return setErr("Please pick the kind of pilot you are.");
-    if (!form.licence) return setErr("Please pick the licence you hold.");
-    if (form.aircraft.trim().length < 2) return setErr("Please enter your type rating or the aircraft you fly.");
-    if (form.flies_with.trim().length < 2) return setErr("Please enter your airline, flying school or organisation.");
-    if (!form.hours) return setErr("Please pick your total flying hours.");
+    if (student) {
+      if (!form.licence) return setErr("Please pick where you are in your training.");
+      if (form.flies_with.trim().length < 2) return setErr("Please enter your flying school, academy or college.");
+    } else {
+      if (!form.licence) return setErr("Please pick the licence you hold.");
+      if (form.aircraft.trim().length < 2) return setErr("Please enter your type rating or the aircraft you fly.");
+      if (form.flies_with.trim().length < 2) return setErr("Please enter your airline, flying school or organisation.");
+      if (!form.hours) return setErr("Please pick your total flying hours.");
+    }
 
     // Already paid with this number on this device: straight to the rider form, no second payment.
     try {
@@ -296,16 +306,16 @@ export default function BikeRallyPage() {
               <select id="in-role" className={input} value={form.role} onChange={set("role")}>
                 <option value="">Select</option>{ROLES.map((r) => <option key={r}>{r}</option>)}
               </select></div>
-            <div><label className={label} htmlFor="in-licence">Licence you hold</label>
+            <div><label className={label} htmlFor="in-licence">{student ? "Where you are in your training" : "Licence you hold"}</label>
               <select id="in-licence" className={input} value={form.licence} onChange={set("licence")}>
-                <option value="">Select</option>{LICENCES.map((r) => <option key={r}>{r}</option>)}
+                <option value="">Select</option>{(student ? STUDENT_STAGES : LICENCES).map((r) => <option key={r}>{r}</option>)}
               </select></div>
-            <div><label className={label} htmlFor="in-aircraft">Type rating, or the aircraft you fly</label><input id="in-aircraft" className={input} placeholder="e.g. A320, B737, C172" value={form.aircraft} onChange={set("aircraft")} /></div>
-            <div><label className={label} htmlFor="in-flies">Airline, flying school or organisation</label><input id="in-flies" className={input} autoComplete="organization" value={form.flies_with} onChange={set("flies_with")} /></div>
-            <div><label className={label} htmlFor="in-hours">Total flying hours</label>
+            {!student && <div><label className={label} htmlFor="in-aircraft">Type rating, or the aircraft you fly</label><input id="in-aircraft" className={input} placeholder="e.g. A320, B737, C172" value={form.aircraft} onChange={set("aircraft")} /></div>}
+            <div><label className={label} htmlFor="in-flies">{student ? "Flying school, academy or college" : "Airline, flying school or organisation"}</label><input id="in-flies" className={input} autoComplete="organization" value={form.flies_with} onChange={set("flies_with")} /></div>
+            {!student && <div><label className={label} htmlFor="in-hours">Total flying hours</label>
               <select id="in-hours" className={input} value={form.hours} onChange={set("hours")}>
                 <option value="">Select</option>{HOURS.map((r) => <option key={r}>{r}</option>)}
-              </select></div>
+              </select></div>}
             {err && <p className="text-[14px] text-red-400">{err}</p>}
             <button disabled={busy}
               className="flex h-14 w-full items-center justify-center gap-2 rounded-full bg-gold text-[16px] font-semibold text-[#0E0E0E] transition-opacity hover:opacity-90 disabled:opacity-50">

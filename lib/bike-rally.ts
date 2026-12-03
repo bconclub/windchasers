@@ -51,22 +51,32 @@ export const ROLES = ["Airline pilot", "General aviation pilot", "Student pilot"
 // will know things like what licence they hold, what type rating"). They keep
 // non-pilots out of the leads Meta learns from.
 export const LICENCES = ["ATPL", "CPL", "PPL", "Student pilot licence (SPL)", "In training, no licence yet"];
+// Student pilots get a lighter set (Z, 3 Dec: "keep it open for students"):
+// where they are in training and their school; no type rating or hours.
+export const STUDENT = "Student pilot";
+export const STUDENT_STAGES = ["Ground school (CPL subjects)", "Flying training", "Student pilot licence (SPL)", "CPL done, waiting for a job"];
 export const HOURS = ["Under 50", "50 to 200", "200 to 1,000", "1,000 to 5,000", "Over 5,000"];
 export type Pilot = { licence: string; aircraft: string; flies_with: string; hours: string };
 const p = (v: unknown, max: number) => (typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "");
 /** Clean the pilot answers; returns an error message for the first bad one. */
-export function cleanPilot(b: Record<string, unknown>): { pilot: Pilot; error?: string } {
+export function cleanPilot(b: Record<string, unknown>, role = ""): { pilot: Pilot; error?: string } {
+  const student = role === STUDENT;
+  const ok = student ? [...STUDENT_STAGES, ...LICENCES] : LICENCES;
   const pilot = {
-    licence: LICENCES.includes(p(b.licence, 40)) ? p(b.licence, 40) : "",
+    licence: ok.includes(p(b.licence, 40)) ? p(b.licence, 40) : "",
     aircraft: p(b.aircraft, 60),
     flies_with: p(b.flies_with, 80),
     hours: HOURS.includes(p(b.hours, 20)) ? p(b.hours, 20) : "",
   };
-  const error = !pilot.licence ? "Please pick the licence you hold."
-    : pilot.aircraft.length < 2 ? "Please enter your type rating or the aircraft you fly."
-    : pilot.flies_with.length < 2 ? "Please enter your airline, flying school or organisation."
-    : !pilot.hours ? "Please pick your total flying hours."
-    : undefined;
+  const error = student
+    ? (!pilot.licence ? "Please pick where you are in your training."
+      : pilot.flies_with.length < 2 ? "Please enter your flying school, academy or college."
+      : undefined)
+    : (!pilot.licence ? "Please pick the licence you hold."
+      : pilot.aircraft.length < 2 ? "Please enter your type rating or the aircraft you fly."
+      : pilot.flies_with.length < 2 ? "Please enter your airline, flying school or organisation."
+      : !pilot.hours ? "Please pick your total flying hours."
+      : undefined);
   return { pilot, error };
 }
 // Razorpay allows 15 notes per order, so the four answers travel as one.
